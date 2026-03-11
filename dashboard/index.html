@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>ScaleFlow — Traffic Distribution Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;700&family=Barlow+Condensed:wght@300;500;700;900&display=swap" rel="stylesheet">
+<style>
+/* ── Reset ── */
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:#080c10;color:#c9d4e0;font-family:'IBM Plex Mono',monospace;overflow-x:hidden}
+
+/* ── Variables ── */
+:root{
+  --bg:     #080c10;
+  --bg2:    #0d1318;
+  --bg3:    #111820;
+  --border: rgba(0,220,130,0.15);
+  --green:  #00dc82;
+  --green2: #00ffaa;
+  --amber:  #ffb84d;
+  --red:    #ff4d6a;
+  --blue:   #4db8ff;
+  --text:   #c9d4e0;
+  --text2:  #607080;
+  --text3:  #334455;
+  --font-head: 'Barlow Condensed', sans-serif;
+  --font-mono: 'IBM Plex Mono', monospace;
+}
+
+/* ── Noise texture overlay ── */
+body::before{
+  content:'';position:fixed;inset:0;
+  background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.025'/%3E%3C/svg%3E");
+  background-size:200px 200px;pointer-events:none;z-index:0;opacity:.6;
+}
+
+/* ── Scanline effect ── */
+body::after{
+  content:'';position:fixed;inset:0;
+  background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,0.03) 2px,rgba(0,0,0,0.03) 4px);
+  pointer-events:none;z-index:0;
+}
+
+/* ── Layout ── */
+.wrapper{position:relative;z-index:1;display:grid;grid-template-rows:auto 1fr;min-height:100vh;max-width:1600px;margin:0 auto;padding:0 20px}
+
+/* ── Header ── */
+header{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:18px 0 14px;
+  border-bottom:1px solid var(--border);
+}
+.brand{display:flex;align-items:flex-end;gap:14px}
+.brand-name{
+  font-family:var(--font-head);font-size:36px;font-weight:900;letter-spacing:0.06em;
+  color:var(--green);text-shadow:0 0 20px rgba(0,220,130,0.4);line-height:1;
+}
+.brand-sub{font-size:10px;color:var(--text2);letter-spacing:0.18em;text-transform:uppercase;margin-bottom:3px}
+.header-right{display:flex;align-items:center;gap:18px}
+.status-pill{
+  display:flex;align-items:center;gap:7px;
+  padding:5px 13px;border:1px solid var(--border);border-radius:3px;
+  font-size:11px;color:var(--green);letter-spacing:0.1em;
+  background:rgba(0,220,130,0.05);
+}
+.status-dot{
+  width:7px;height:7px;border-radius:50%;
+  background:var(--green);box-shadow:0 0 8px var(--green);
+  animation:pulse 2s infinite;
+}
+@keyframes pulse{0%,100%{opacity:1;box-shadow:0 0 8px var(--green)}50%{opacity:.5;box-shadow:0 0 3px var(--green)}}
+.algo-badge{
+  padding:5px 13px;border:1px solid rgba(77,184,255,0.3);border-radius:3px;
+  font-size:11px;color:var(--blue);letter-spacing:0.08em;
+  background:rgba(77,184,255,0.05);
+}
+
+/* ── Main grid ── */
+.main-grid{
+  display:grid;
+  grid-template-columns:1fr 1fr 1fr;
+  grid-template-rows:auto auto auto;
+  gap:12px;
+  padding:14px 0 20px;
+}
+
+/* ── Panel base ── */
+.panel{
+  background:var(--bg2);
+  border:1px solid var(--border);
+  border-radius:4px;
+  overflow:hidden;
+  position:relative;
+}
+.panel::before{
+  content:'';position:absolute;top:0;left:0;right:0;height:1px;
+  background:linear-gradient(90deg,transparent,var(--green),transparent);
+  opacity:.4;
+}
+.panel-header{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:10px 14px;border-bottom:1px solid var(--border);
+}
+.panel-title{
+  font-family:var(--font-head);font-size:13px;font-weight:700;
+  letter-spacing:0.14em;text-transform:uppercase;color:var(--text2);
+}
+.panel-body{padding:14px}
+
+/* ── Summary KPIs ── */
+.summary-panel{grid-column:1/-1}
+.kpi-row{display:flex;gap:12px}
+.kpi{
+  flex:1;background:var(--bg3);border:1px solid var(--border);border-radius:3px;
+  padding:14px 18px;position:relative;overflow:hidden;
+  transition:border-color .2s;
+}
+.kpi:hover{border-color:rgba(0,220,130,0.35)}
+.kpi-label{font-size:9px;letter-spacing:0.18em;text-transform:uppercase;color:var(--text2);margin-bottom:6px}
+.kpi-value{
+  font-family:var(--font-head);font-size:38px;font-weight:900;
+  color:var(--green);line-height:1;transition:color .3s;
+}
+.kpi-value.amber{color:var(--amber)}
+.kpi-value.red{color:var(--red)}
+.kpi-value.blue{color:var(--blue)}
+.kpi-sub{font-size:10px;color:var(--text3);margin-top:4px}
+.kpi::after{
+  content:'';position:absolute;bottom:0;left:0;right:0;height:2px;
+  background:linear-gradient(90deg,transparent,var(--green),transparent);
+  opacity:.3;
+}
+
+/* ── Server cards ── */
+.servers-panel{grid-column:span 2}
+.server-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.server-card{
+  background:var(--bg3);border:1px solid var(--border);border-radius:3px;
+  padding:12px 14px;transition:all .2s;position:relative;overflow:hidden;
+}
+.server-card.unhealthy{border-color:rgba(255,77,106,0.4);background:rgba(255,77,106,0.04)}
+.server-card.unhealthy .srv-name{color:var(--red)}
+.server-card.healthy{border-color:rgba(0,220,130,0.25)}
+.srv-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.srv-name{font-family:var(--font-head);font-size:16px;font-weight:700;letter-spacing:0.08em;color:var(--green)}
+.srv-health{
+  font-size:9px;letter-spacing:0.12em;padding:3px 7px;border-radius:2px;
+  font-weight:700;
+}
+.srv-health.up{background:rgba(0,220,130,0.15);color:var(--green);border:1px solid rgba(0,220,130,0.3)}
+.srv-health.down{background:rgba(255,77,106,0.15);color:var(--red);border:1px solid rgba(255,77,106,0.3)}
+.srv-stat{display:flex;justify-content:space-between;margin-top:5px;font-size:10px}
+.srv-stat-key{color:var(--text2)}
+.srv-stat-val{color:var(--text);font-weight:500}
+.srv-bar-wrap{margin-top:10px;height:3px;background:var(--bg);border-radius:2px;overflow:hidden}
+.srv-bar{height:100%;background:var(--green);border-radius:2px;transition:width .5s;min-width:2px}
+.srv-bar.amber{background:var(--amber)}
+.srv-bar.red{background:var(--red)}
+
+/* ── Latency histogram ── */
+.latency-panel{}
+.lat-chart{display:flex;align-items:flex-end;gap:6px;height:100px;padding-bottom:2px;margin-top:4px}
+.lat-bar-col{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px}
+.lat-bar{
+  width:100%;background:linear-gradient(180deg,var(--green),rgba(0,220,130,0.3));
+  border-radius:2px 2px 0 0;transition:height .5s;min-height:2px;
+}
+.lat-label{font-size:8px;color:var(--text2);letter-spacing:0.06em;white-space:nowrap}
+.lat-count{font-size:9px;color:var(--green);font-weight:700}
+
+/* ── Distribution bar ── */
+.dist-panel{grid-column:1/-1}
+.dist-track{
+  display:flex;height:28px;border-radius:3px;overflow:hidden;
+  border:1px solid var(--border);margin-top:6px;
+}
+.dist-seg{
+  height:100%;display:flex;align-items:center;justify-content:center;
+  font-size:10px;font-weight:700;letter-spacing:0.06em;
+  transition:width .6s ease;overflow:hidden;min-width:2px;
+}
+.dist-seg:nth-child(1){background:rgba(0,220,130,0.5);color:#000}
+.dist-seg:nth-child(2){background:rgba(77,184,255,0.5);color:#000}
+.dist-seg:nth-child(3){background:rgba(255,184,77,0.5);color:#000}
+.dist-legend{display:flex;gap:16px;margin-top:8px;flex-wrap:wrap}
+.dist-leg{display:flex;align-items:center;gap:6px;font-size:10px;color:var(--text2)}
+.dist-dot{width:8px;height:8px;border-radius:1px}
+
+/* ── Request log ── */
+.log-panel{grid-column:span 2}
+.log-table{width:100%;border-collapse:collapse;font-size:11px}
+.log-table thead tr{border-bottom:1px solid var(--border)}
+.log-table thead th{text-align:left;padding:5px 8px;font-size:9px;letter-spacing:0.14em;text-transform:uppercase;color:var(--text3);font-weight:700}
+.log-table tbody tr{border-bottom:1px solid rgba(255,255,255,0.03);transition:background .15s}
+.log-table tbody tr:hover{background:rgba(0,220,130,0.04)}
+.log-table td{padding:5px 8px;color:var(--text2)}
+.log-table td.server{color:var(--green);font-weight:700}
+.log-table td.latency{color:var(--amber)}
+.log-table td.success{color:var(--green)}
+.log-table td.fail{color:var(--red)}
+.log-body{max-height:200px;overflow-y:auto}
+.log-body::-webkit-scrollbar{width:3px}
+.log-body::-webkit-scrollbar-thumb{background:var(--border)}
+
+/* ── Algo selector ── */
+.algo-panel{}
+.algo-list{display:flex;flex-direction:column;gap:6px;margin-top:4px}
+.algo-btn{
+  width:100%;padding:9px 12px;background:var(--bg3);
+  border:1px solid var(--border);border-radius:3px;
+  color:var(--text2);font-family:var(--font-mono);font-size:11px;
+  cursor:pointer;text-align:left;transition:all .15s;letter-spacing:0.05em;
+}
+.algo-btn:hover{border-color:var(--green);color:var(--green)}
+.algo-btn.active{
+  border-color:var(--green);color:var(--green);
+  background:rgba(0,220,130,0.08);
+  box-shadow:0 0 12px rgba(0,220,130,0.1);
+}
+.algo-note{font-size:10px;color:var(--text3);margin-top:8px;line-height:1.6}
+
+/* ── Connection indicator ── */
+.conn-indicator{font-size:10px;color:var(--text3)}
+.conn-indicator.ok{color:var(--green)}
+.conn-indicator.err{color:var(--red)}
+
+/* ── Footer ── */
+footer{
+  border-top:1px solid var(--border);padding:12px 0;
+  display:flex;align-items:center;justify-content:space-between;
+  font-size:10px;color:var(--text3);letter-spacing:0.08em;
+}
+
+/* ── Animate in ── */
+@keyframes fadeUp{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.panel{animation:fadeUp .35s ease both}
+.panel:nth-child(1){animation-delay:.05s}
+.panel:nth-child(2){animation-delay:.10s}
+.panel:nth-child(3){animation-delay:.15s}
+.panel:nth-child(4){animation-delay:.20s}
+.panel:nth-child(5){animation-delay:.25s}
+.panel:nth-child(6){animation-delay:.30s}
+</style>
+</head>
+<body>
+<div class="wrapper">
+
+  <!-- Header -->
+  <header>
+    <div class="brand">
+      <div>
+        <div class="brand-sub">High Performance</div>
+        <div class="brand-name">SCALEFLOW</div>
+      </div>
+      <div style="font-size:11px;color:var(--text3);margin-bottom:4px">Traffic Distribution Engine</div>
+    </div>
+    <div class="header-right">
+      <span class="conn-indicator" id="conn-indicator">● Connecting…</span>
+      <span class="algo-badge" id="algo-badge">Algorithm: —</span>
+      <div class="status-pill">
+        <div class="status-dot"></div>
+        <span>LIVE</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main -->
+  <div class="main-grid">
+
+    <!-- KPI Summary -->
+    <div class="panel summary-panel">
+      <div class="panel-header">
+        <span class="panel-title">System Overview</span>
+        <span style="font-size:10px;color:var(--text3)" id="last-update">Last update: —</span>
+      </div>
+      <div class="panel-body">
+        <div class="kpi-row">
+          <div class="kpi">
+            <div class="kpi-label">Total Requests</div>
+            <div class="kpi-value" id="kpi-total">0</div>
+            <div class="kpi-sub">since startup</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Successes</div>
+            <div class="kpi-value" id="kpi-success">0</div>
+            <div class="kpi-sub">HTTP 200 OK</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Failures</div>
+            <div class="kpi-value amber" id="kpi-failures">0</div>
+            <div class="kpi-sub">5xx / timeout</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Healthy Servers</div>
+            <div class="kpi-value blue" id="kpi-healthy">—</div>
+            <div class="kpi-sub">of <span id="kpi-total-srv">3</span> registered</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Success Rate</div>
+            <div class="kpi-value" id="kpi-rate">—</div>
+            <div class="kpi-sub">%</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Server Cards -->
+    <div class="panel servers-panel">
+      <div class="panel-header">
+        <span class="panel-title">Backend Server Pool</span>
+        <span style="font-size:10px;color:var(--text3)">Health check every 5s</span>
+      </div>
+      <div class="panel-body">
+        <div class="server-grid" id="server-grid">
+          <!-- populated by JS -->
+        </div>
+      </div>
+    </div>
+
+    <!-- Algorithm Selector -->
+    <div class="panel algo-panel">
+      <div class="panel-header">
+        <span class="panel-title">Algorithm</span>
+      </div>
+      <div class="panel-body">
+        <div class="algo-list">
+          <button class="algo-btn active" data-algo="round_robin">⇄  Round Robin</button>
+          <button class="algo-btn" data-algo="least_conn">⊖  Least Connections</button>
+          <button class="algo-btn" data-algo="weighted">⊕  Weighted Round Robin</button>
+        </div>
+        <div class="algo-note" id="algo-note">
+          Distributes requests sequentially across all healthy servers in a circular order. Best for uniform workloads.
+        </div>
+      </div>
+    </div>
+
+    <!-- Traffic Distribution Bar -->
+    <div class="panel dist-panel">
+      <div class="panel-header">
+        <span class="panel-title">Traffic Distribution</span>
+        <span style="font-size:10px;color:var(--text3)">Request share per server</span>
+      </div>
+      <div class="panel-body">
+        <div class="dist-track" id="dist-track"></div>
+        <div class="dist-legend" id="dist-legend"></div>
+      </div>
+    </div>
+
+    <!-- Latency Histogram -->
+    <div class="panel latency-panel">
+      <div class="panel-header">
+        <span class="panel-title">Latency Histogram</span>
+      </div>
+      <div class="panel-body">
+        <div class="lat-chart" id="lat-chart">
+          <!-- populated by JS -->
+        </div>
+      </div>
+    </div>
+
+    <!-- Request Log -->
+    <div class="panel log-panel">
+      <div class="panel-header">
+        <span class="panel-title">Recent Requests</span>
+        <span style="font-size:10px;color:var(--text3)">Last 20</span>
+      </div>
+      <div class="panel-body" style="padding:0">
+        <table class="log-table">
+          <thead>
+            <tr>
+              <th>#</th><th>Server</th><th>Latency</th><th>Status</th><th>Time</th>
+            </tr>
+          </thead>
+        </table>
+        <div class="log-body">
+          <table class="log-table">
+            <tbody id="log-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /main-grid -->
+
+  <footer>
+    <span>ScaleFlow v1.0 — Team Fantastic 3 · B.Tech CSE JAVA T210</span>
+    <span id="refresh-counter">Refreshing every 2s</span>
+  </footer>
+</div>
+
+<script>
+const API = 'http://localhost:8081/api/metrics';
+const COLORS = ['#00dc82','#4db8ff','#ffb84d','#ff4d6a','#c084fc'];
+const ALGO_NOTES = {
+  round_robin: 'Distributes requests sequentially across all healthy servers in a circular order. Best for uniform workloads.',
+  least_conn:  'Routes each request to the server with the fewest active connections. Best for variable request durations.',
+  weighted:    'Sends proportionally more requests to higher-weight servers. Best for heterogeneous hardware capacity.',
+};
+let reqCounter = 0;
+
+async function fetchMetrics() {
+  try {
+    const res = await fetch(API, {cache:'no-cache'});
+    if (!res.ok) throw new Error(res.status);
+    const data = await res.json();
+    render(data);
+    document.getElementById('conn-indicator').textContent = '● Connected';
+    document.getElementById('conn-indicator').className = 'conn-indicator ok';
+  } catch(e) {
+    document.getElementById('conn-indicator').textContent = '● Offline — start LoadBalancer';
+    document.getElementById('conn-indicator').className = 'conn-indicator err';
+  }
+}
+
+function render(d) {
+  // KPIs
+  const total = d.totalRequests || 0;
+  const rate = total === 0 ? '—' : ((d.totalSuccess / total) * 100).toFixed(1);
+  animCount('kpi-total',    total);
+  animCount('kpi-success',  d.totalSuccess);
+  animCount('kpi-failures', d.totalFailures);
+  document.getElementById('kpi-rate').textContent = rate === '—' ? '—' : rate + '%';
+  document.getElementById('algo-badge').textContent = 'Algorithm: ' + d.algorithm;
+
+  const healthy = d.servers.filter(s => s.healthy).length;
+  document.getElementById('kpi-healthy').textContent = healthy;
+  document.getElementById('kpi-total-srv').textContent = d.servers.length;
+  document.getElementById('kpi-healthy').className = 'kpi-value ' + (healthy === d.servers.length ? 'blue' : healthy === 0 ? 'red' : 'amber');
+
+  document.getElementById('last-update').textContent = 'Last update: ' + new Date().toLocaleTimeString();
+
+  // Server cards
+  const grid = document.getElementById('server-grid');
+  grid.innerHTML = d.servers.map((s, i) => {
+    const maxReqs = Math.max(...d.servers.map(x => x.totalRequests), 1);
+    const pct = Math.round((s.totalRequests / maxReqs) * 100);
+    const barClass = pct > 80 ? 'amber' : '';
+    return `
+    <div class="server-card ${s.healthy ? 'healthy' : 'unhealthy'}">
+      <div class="srv-header">
+        <span class="srv-name">${s.name}</span>
+        <span class="srv-health ${s.healthy ? 'up' : 'down'}">${s.healthy ? 'UP' : 'DOWN'}</span>
+      </div>
+      <div class="srv-stat"><span class="srv-stat-key">Port</span><span class="srv-stat-val">${s.port}</span></div>
+      <div class="srv-stat"><span class="srv-stat-key">Requests</span><span class="srv-stat-val" style="color:${COLORS[i]}">${s.totalRequests}</span></div>
+      <div class="srv-stat"><span class="srv-stat-key">Active</span><span class="srv-stat-val">${s.activeConnections}</span></div>
+      <div class="srv-stat"><span class="srv-stat-key">Avg Latency</span><span class="srv-stat-val" style="color:var(--amber)">${s.avgLatencyMs}ms</span></div>
+      <div class="srv-stat"><span class="srv-stat-key">Failures</span><span class="srv-stat-val" style="color:${s.failureCount>0?'var(--red)':'var(--text)'}">${s.failureCount}</span></div>
+      <div class="srv-bar-wrap"><div class="srv-bar ${barClass}" style="width:${pct}%"></div></div>
+    </div>`;
+  }).join('');
+
+  // Distribution bar
+  const totalR = d.servers.reduce((a,s) => a + s.totalRequests, 0) || 1;
+  const track = document.getElementById('dist-track');
+  const legend = document.getElementById('dist-legend');
+  track.innerHTML = d.servers.map((s,i) => {
+    const w = ((s.totalRequests / totalR) * 100).toFixed(1);
+    return `<div class="dist-seg" style="width:${w}%;background:${COLORS[i]}88;color:#000">${w > 8 ? w+'%' : ''}</div>`;
+  }).join('');
+  legend.innerHTML = d.servers.map((s,i) =>
+    `<div class="dist-leg"><div class="dist-dot" style="background:${COLORS[i]}"></div>${s.name}: ${s.totalRequests} reqs</div>`
+  ).join('');
+
+  // Latency histogram
+  const lb = d.latencyBuckets;
+  const buckets = [
+    {label:'<10ms',  count: lb.lt10ms},
+    {label:'<50ms',  count: lb.lt50ms},
+    {label:'<100ms', count: lb.lt100ms},
+    {label:'<250ms', count: lb.lt250ms},
+    {label:'>250ms', count: lb.gt250ms},
+  ];
+  const maxBucket = Math.max(...buckets.map(b => b.count), 1);
+  const chart = document.getElementById('lat-chart');
+  chart.innerHTML = buckets.map((b, i) => {
+    const h = Math.max(4, Math.round((b.count / maxBucket) * 90));
+    const color = i < 2 ? 'var(--green)' : i < 4 ? 'var(--amber)' : 'var(--red)';
+    return `<div class="lat-bar-col">
+      <div class="lat-count">${b.count}</div>
+      <div class="lat-bar" style="height:${h}px;background:${color}"></div>
+      <div class="lat-label">${b.label}</div>
+    </div>`;
+  }).join('');
+
+  // Request log
+  const tbody = document.getElementById('log-body');
+  tbody.innerHTML = (d.recentRequests || []).map((r, i) => {
+    const time = new Date(r.time).toLocaleTimeString();
+    return `<tr>
+      <td>${++reqCounter - i}</td>
+      <td class="server">${r.server}</td>
+      <td class="latency">${r.latency}ms</td>
+      <td class="${r.success ? 'success' : 'fail'}">${r.success ? '200 OK' : 'FAIL'}</td>
+      <td>${time}</td>
+    </tr>`;
+  }).join('');
+}
+
+function animCount(id, target) {
+  const el = document.getElementById(id);
+  const current = parseInt(el.textContent.replace(/\D/g,'')) || 0;
+  if (current === target) return;
+  el.textContent = target;
+  el.style.textShadow = '0 0 16px currentColor';
+  setTimeout(() => el.style.textShadow = '', 300);
+}
+
+// Algorithm UI
+document.querySelectorAll('.algo-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.algo-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    const key = btn.dataset.algo;
+    document.getElementById('algo-note').textContent = ALGO_NOTES[key] || '';
+    // Note: actual algorithm switching happens in Java via restart — this is UI only
+  });
+});
+
+// Poll every 2 seconds
+fetchMetrics();
+setInterval(fetchMetrics, 2000);
+
+let countdown = 2;
+setInterval(() => {
+  countdown = countdown <= 0 ? 2 : countdown - 1;
+  document.getElementById('refresh-counter').textContent = 'Refreshing in ' + countdown + 's';
+}, 1000);
+</script>
+</body>
+</html>
